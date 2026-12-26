@@ -23,5 +23,13 @@
     <MASM Include="mem_bench.asm">
       <Filter>Source Files</Filter>
     </MASM>
+    <MASM Include="cpu_bench.asm">
+      <Filter>Source Files</Filter>
+    </MASM>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="cpu_bench.h">
+      <Filter>Header Files</Filter>
+    </ClInclude>
   </ItemGroup>
 </Project>

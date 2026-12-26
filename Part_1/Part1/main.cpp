@@ -5,6 +5,9 @@
 #include <iostream>
 #include <limits>
 
+#include "cpu_bench.h"
+
+
 extern "C" unsigned long long seq_access_test(void);
 extern "C" unsigned long long rand_access_test(void);
 static const double MEM_COUNT = 16777216.0;  
@@ -29,8 +32,26 @@ static void runCpuInfo()
 
 static void runCpuBench()
 {
-    printf("Part 2 is not connected yet.\n");    // TODO: call cpu_bench.asm
+    const uint32_t N = 10000000;
+    printf("Running Part 2 (Day 1 - Baseline NOP Loop), please wait...\n");
+
+    // Pin thread to core 0 to prevent core-migration errors when reading TSC
+    DWORD_PTR oldMask = SetThreadAffinityMask(GetCurrentThread(), 1);
+    double hz = estimateTscHz();
+    uint64_t nop_cycles = bench_nop_loop(N);
+    if (oldMask) SetThreadAffinityMask(GetCurrentThread(), oldMask);
+
+    double avg_cycles = static_cast<double>(nop_cycles) / N;
+    double avg_ns = (avg_cycles / hz) * 1e9;
+
+    printf("\n==== Part 2: Baseline NOP Loop (N = %u) ====\n", N);
+    printf("Estimated TSC Freq : %.3f GHz\n", hz / 1e9);
+    printf("Total Cycles       : %llu\n", static_cast<unsigned long long>(nop_cycles));
+    printf("Avg Cycles / iter  : %.4f cycles\n", avg_cycles);
+    printf("Avg Time / iter    : %.4f ns\n", avg_ns);
 }
+
+
 
 static void runMemoryBench()
 {
@@ -86,5 +107,7 @@ int main()
         }
         waitForEnter();
     }
+    
+
     return 0;
 }

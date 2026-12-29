@@ -1,33 +1,34 @@
 #include <windows.h>
-#include <intrin.h>
 #include <cstdio>
 #include <cstdlib>
 #include <iostream>
 #include <limits>
+#include "main.h"
 
-#include "cpu_bench.h"
-
-
-extern "C" unsigned long long seq_access_test(void);
-extern "C" unsigned long long rand_access_test(void);
-static const double MEM_COUNT = 16777216.0;  
-
-
-static double estimateTscHz()
-{
-    LARGE_INTEGER f, a, b;
-    QueryPerformanceFrequency(&f);
-    QueryPerformanceCounter(&a);
-    unsigned long long t1 = __rdtsc();
-    Sleep(1000);
-    unsigned long long t2 = __rdtsc();
-    QueryPerformanceCounter(&b);
-    return (t2 - t1) / (double(b.QuadPart - a.QuadPart) / f.QuadPart);
-}
 
 static void runCpuInfo()
 {
-    printf("Part 1 is not connected yet.\n");    // TODO: call cpu_info.asm
+    char vendor[13];
+    char brand[49];
+    get_vendor(vendor);
+    get_brand(brand);
+
+    const char* name = brand;
+    while (*name == ' ') ++name;            
+
+    printf("==== Part 1: CPU Information ====\n");
+    printf("Vendor        : %s\n", vendor);
+    printf("Brand         : %s\n", name);
+
+    if (!has_tsc()) {
+        printf("TSC supported : No\n");
+        return;
+    }
+    printf("TSC supported : Yes\n");
+    printf("Measuring frequency (1 second)...\n");
+
+    unsigned long long hz = measure_tsc();
+    printf("Frequency     : %llu Hz = %.2f MHz = %.3f GHz\n", hz, hz / 1e6, hz / 1e9);
 }
 
 typedef uint64_t(*BenchFn)(uint32_t);
@@ -50,7 +51,7 @@ static void runCpuBench()
     printf("Running Part 2 (ADD Instruction Benchmark), please wait...\n");
 
     DWORD_PTR oldMask = SetThreadAffinityMask(GetCurrentThread(), 1);
-    double hz = estimateTscHz();
+    double hz = static_cast<double>(measure_tsc());
 
     uint64_t nop_cycles = runBestOf(bench_nop_loop, N, TRIALS);
     uint64_t reg_cycles = runBestOf(bench_add_reg, N, TRIALS);
@@ -89,14 +90,12 @@ static void runCpuBench()
 }
 
 
-
-
 static void runMemoryBench()
 {
-    printf("Running memory benchmark, please wait...\n");
+    printf("\n ==== Part3 : Running memory benchmark, please wait... ====\n");
 
     DWORD_PTR oldMask = SetThreadAffinityMask(GetCurrentThread(), 1);
-    double hz = estimateTscHz();
+    double hz = static_cast<double>(measure_tsc());
     double seq = seq_access_test() / MEM_COUNT;
     double rnd = rand_access_test() / MEM_COUNT;
     if (oldMask) SetThreadAffinityMask(GetCurrentThread(), oldMask);
@@ -137,6 +136,11 @@ int main()
         if (choice == 0) break;
 
         system("cls");
+        if ((choice == 2 || choice == 3) && !has_tsc()) {
+            printf("TSC is not supported on this CPU.\n");
+            waitForEnter();
+            continue;
+        }
         switch (choice) {
         case 1: runCpuInfo(); break;
         case 2: runCpuBench(); break;
@@ -145,7 +149,7 @@ int main()
         }
         waitForEnter();
     }
-    
+
 
     return 0;
 }

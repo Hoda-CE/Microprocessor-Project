@@ -136,10 +136,11 @@
   </ItemGroup>
   <ItemGroup>
     <MASM Include="cpu_bench.asm" />
+    <MASM Include="cpu_info.asm" />
     <MASM Include="mem_bench.asm" />
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="cpu_bench.h" />
+    <ClInclude Include="main.h" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <ImportGroup Label="ExtensionTargets">

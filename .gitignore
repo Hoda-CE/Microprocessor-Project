@@ -14,3 +14,7 @@
 *.lastbuildstate
 *.suo
 *.user
+*.vcxproj.filters
+*.vcxproj.user
+*.vcxproj
+*.sln

@@ -1,4 +1,3 @@
-
 .686
 .xmm                                
 .model flat, c

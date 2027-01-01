@@ -6,21 +6,46 @@
 #include "main.h"
 
 
-static void runCpuInfo()
-{
+struct CpuInfoResult {
     char vendor[13];
     char brand[49];
-    get_vendor(vendor);
-    get_brand(brand);
+    const char* name;           
+    bool tsc;
+    unsigned long long hz;
+};
 
-    const char* name = brand;
-    while (*name == ' ') ++name;            
+struct CpuBenchResult {
+    double netCycles[3];
+    double netNs[3];
+};
+
+struct MemBenchResult {
+    double seqCycles, rndCycles;    
+    double seqNs, rndNs;            
+    double seqMs, rndMs;            
+};
+
+static const char* const ADD_NAMES[3] = {
+    "ADD EAX, EBX (Reg-Reg)",
+    "ADD EAX, [memVar] (Mem Read)",
+    "ADD [memVar], EAX (Mem RMW)"
+};
+
+static void runCpuInfo(CpuInfoResult& r)
+{
+    get_vendor(r.vendor);
+    get_brand(r.brand);
+
+    r.name = r.brand;
+    while (*r.name == ' ') ++r.name;
+    r.tsc = has_tsc() != 0;
+    r.hz = 0;
 
     printf("==== Part 1: CPU Information ====\n");
-    printf("Vendor        : %s\n", vendor);
-    printf("Brand         : %s\n", name);
+    printf("Vendor        : %s\n", r.vendor);
+    printf("Brand         : %s\n", r.name);
 
-    if (!has_tsc()) {
+    if (!r.tsc) {
         printf("TSC supported : No\n");
         return;
     }
@@ -28,6 +53,7 @@ static void runCpuInfo()
     printf("Measuring frequency (1 second)...\n");
 
     unsigned long long hz = measure_tsc();
+    r.hz = hz;
     printf("Frequency     : %llu Hz = %.2f MHz = %.3f GHz\n", hz, hz / 1e6, hz / 1e9);
 }
 
@@ -44,7 +70,7 @@ static uint64_t runBestOf(BenchFn fn, uint32_t iterations, int trials)
     return best;
 }
 
-static void runCpuBench()
+static CpuBenchResult runCpuBench()
 {
     const uint32_t N = 10000000;
     const int TRIALS = 5;
@@ -71,26 +97,25 @@ static void runCpuBench()
         "Instruction", "Total Cycles", "Net Cycles/op", "Net Time(ns)");
     printf("----------------------------------------------------------------------------\n");
 
-    const char* names[3] = {
-        "ADD EAX, EBX (Reg-Reg)",
-        "ADD EAX, [memVar] (Mem Read)",
-        "ADD [memVar], EAX (Mem RMW)"
-    };
     uint64_t totals[3] = { reg_cycles, mem_read_cycles, mem_rmw_cycles };
 
+    CpuBenchResult result;
     for (int i = 0; i < 3; ++i) {
         double net_cycles = (static_cast<double>(totals[i]) - static_cast<double>(nop_cycles)) / N;
         double net_ns = (net_cycles / hz) * 1e9;
         printf("%-28s | %12llu | %14.4f | %12.4f\n",
-            names[i],
+            ADD_NAMES[i],
             static_cast<unsigned long long>(totals[i]),
             net_cycles,
             net_ns);
+        result.netCycles[i] = net_cycles;
+        result.netNs[i] = net_ns;
     }
+    return result;
 }
 
 
-static void runMemoryBench()
+static MemBenchResult runMemoryBench()
 {
     printf("\n ==== Part3 : Running memory benchmark, please wait... ====\n");
 
@@ -100,10 +125,60 @@ static void runMemoryBench()
     double rnd = rand_access_test() / MEM_COUNT;
     if (oldMask) SetThreadAffinityMask(GetCurrentThread(), oldMask);
 
-    printf("\n%-12s %15s %12s\n", "Pattern", "Cycles/access", "ns/access");
-    printf("%-12s %15.2f %12.2f\n", "Sequential", seq, seq / hz * 1e9);
-    printf("%-12s %15.2f %12.2f\n", "Random", rnd, rnd / hz * 1e9);
+    MemBenchResult r;
+    r.seqCycles = seq;
+    r.rndCycles = rnd;
+    r.seqNs = seq / hz * 1e9;
+    r.rndNs = rnd / hz * 1e9;
+    r.seqMs = seq * MEM_COUNT / hz * 1e3;
+    r.rndMs = rnd * MEM_COUNT / hz * 1e3;
+
+    printf("\n%-12s %15s %12s %12s\n", "Pattern", "Cycles/access", "ns/access", "Total (ms)");
+    printf("%-12s %15.2f %12.2f %12.2f\n", "Sequential", r.seqCycles, r.seqNs, r.seqMs);
+    printf("%-12s %15.2f %12.2f %12.2f\n", "Random", r.rndCycles, r.rndNs, r.rndMs);
     printf("\nRandom / Sequential = %.1fx\n", rnd / seq);
+    return r;
+}
+
+static void runFullAnalysis()
+{
+    printf("######## Full Analysis Mode ########\n\n");
+
+    CpuInfoResult info;
+    runCpuInfo(info);
+    if (!info.tsc) {
+        printf("\nTSC is not supported: benchmarks skipped.\n");
+        return;
+    }
+
+    printf("\n");
+    CpuBenchResult cpu = runCpuBench();
+    printf("\n");
+    MemBenchResult mem = runMemoryBench();
+
+    printf("\n====================== SUMMARY REPORT ======================\n");
+    printf("[CPU]\n");
+    printf("  Vendor        : %s\n", info.vendor);
+    printf("  Brand         : %s\n", info.name);
+    printf("  TSC supported : Yes\n");
+    printf("  TSC frequency : %.3f GHz\n", info.hz / 1e9);
+
+    printf("\n[ADD instruction, loop overhead removed]\n");
+    printf("  %-28s | %9s | %9s\n", "Instruction", "Cycles/op", "ns/op");
+    for (int i = 0; i < 3; ++i)
+        printf("  %-28s | %9.4f | %9.4f\n", ADD_NAMES[i], cpu.netCycles[i], cpu.netNs[i]);
+
+    printf("\n[Memory access, 64 MB array]\n");
+    printf("  %-12s | %13s | %9s | %10s\n", "Pattern", "Cycles/access", "ns/access", "Total (ms)");
+    printf("  %-12s | %13.2f | %9.2f | %10.2f\n", "Sequential", mem.seqCycles, mem.seqNs, mem.seqMs);
+    printf("  %-12s | %13.2f | %9.2f | %10.2f\n", "Random", mem.rndCycles, mem.rndNs, mem.rndMs);
+
+    printf("\n[Comparison]\n");
+    printf("  Mem RMW minus Reg-Reg : %.2f cycles/op\n", cpu.netCycles[2] - cpu.netCycles[0]);
+    printf("  Random / Sequential   : %.1fx\n", mem.rndCycles / mem.seqCycles);
+    printf("  Note: cycles are TSC ticks; a net value near 0 means the ADD\n");
+    printf("        overlapped with the loop instructions.\n");
+    printf("============================================================\n");
 }
 
 static void waitForEnter()
@@ -121,6 +196,7 @@ int main()
         printf("1. CPU information and frequency\n");
         printf("2. ADD instruction benchmark\n");
         printf("3. Memory access benchmark\n");
+        printf("4. Full Analysis Mode (run all tests + summary)\n");
         printf("0. Exit\n");
         printf("Choice: ");
         fflush(stdout);
@@ -142,9 +218,10 @@ int main()
             continue;
         }
         switch (choice) {
-        case 1: runCpuInfo(); break;
+        case 1: { CpuInfoResult info; runCpuInfo(info); break; }
         case 2: runCpuBench(); break;
         case 3: runMemoryBench(); break;
+        case 4: runFullAnalysis(); break;
         default: printf("Invalid choice.\n");
         }
         waitForEnter();
